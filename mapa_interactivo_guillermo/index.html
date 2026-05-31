@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <title>Mapa Mental Interactivo — Guillermo López</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Space+Mono:wght@400;700&display=swap');
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0e0e10;
+            font-family: 'Nunito', sans-serif;
+        }
+
+        #app {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+
+        /* ── TOOLBAR AGRANDADA Y OPTIMIZADA ── */
+        #toolbar {
+            position: fixed;
+            top: 1.5rem; /* Bajado un poco más de la parte superior */
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            gap: .75rem; /* Más espacio entre elementos */
+            background: rgba(14, 14, 16, 0.9);
+            border: 1px solid #3a3a3e;
+            border-radius: 999px;
+            padding: .6rem 1.4rem; /* Más padding interno para el contenedor */
+            backdrop-filter: blur(16px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+        }
+        #toolbar span {
+            font-size: .8rem; /* Texto de guía un poco más grande */
+            color: #888;
+            font-family: 'Space Mono', monospace;
+            letter-spacing: 1.2px;
+            margin-right: .5rem;
+            font-weight: 700;
+        }
+        .tb-btn {
+            background: #1c1c22;
+            border: 1px solid #323238;
+            color: #ccc;
+            border-radius: 10px; /* Bordes ligeramente más redondeados */
+            padding: .5rem 1rem; /* Botones más amplios y altos */
+            font-size: .85rem; /* Tipografía más grande y legible */
+            cursor: pointer;
+            font-family: 'Space Mono', monospace;
+            font-weight: 700;
+            transition: all .2s ease;
+        }
+        .tb-btn:hover {
+            background: #2d2d35;
+            color: #fff;
+            border-color: #555;
+            transform: translateY(-1px);
+        }
+        .tb-btn:active {
+            transform: translateY(1px);
+        }
+
+        /* ── CANVAS ── */
+        #canvas {
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+            user-select: none;
+            overflow: hidden;
+            position: relative;
+        }
+        #canvas.grabbing {
+            cursor: grabbing;
+        }
+        #world {
+            position: absolute;
+            transform-origin: 0 0;
+            will-change: transform;
+        }
+
+        /* ── SVG LINES ── */
+        #lines-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            overflow: visible;
+            pointer-events: none;
+        }
+
+        /* ── NODES ── */
+        .node {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            cursor: pointer;
+            user-select: none;
+            transition: filter .2s;
+            max-width: 260px;
+        }
+        .node:hover {
+            filter: brightness(1.12);
+        }
+
+        .node-box {
+            border-radius: 12px;
+            padding: .6rem 1.1rem;
+            font-weight: 700;
+            font-size: .78rem;
+            border: 2px solid;
+            display: flex;
+            align-items: center;
+            gap: .4rem;
+            white-space: normal;
+            word-wrap: break-word;
+            box-shadow: 0 4px 20px rgba(0,0,0,.4);
+            transition: transform .15s, box-shadow .15s;
+            position: relative;
+            line-height: 1.4;
+        }
+        .node:hover .node-box {
+            transform: scale(1.04);
+            box-shadow: 0 6px 28px rgba(0,0,0,.5);
+        }
+
+        /* CENTER */
+        .node-center .node-box {
+            border-radius: 50%;
+            width: 130px;
+            height: 130px;
+            flex-direction: column;
+            justify-content: center;
+            text-align: center;
+            font-size: .95rem;
+            font-weight: 900;
+            gap: .1rem;
+            padding: 0;
+            white-space: normal;
+        }
+        .node-center .node-box .sub {
+            font-size: .6rem;
+            font-weight: 400;
+            opacity: .6;
+            font-family: 'Space Mono', monospace;
+        }
+
+        /* BRANCHES */
+        .node-branch .node-box {
+            font-size: .82rem;
+            border-radius: 14px;
+            padding: .6rem 1.2rem;
+        }
+        .node-child .node-box {
+            font-size: .74rem;
+            font-weight: 600;
+            border-radius: 10px;
+            padding: .45rem .9rem;
+            background: #13131a !important;
+        }
+        .node-leaf .node-box {
+            font-size: .7rem;
+            font-weight: 600;
+            border-radius: 8px;
+            padding: .35rem .75rem;
+            background: #0e0e14 !important;
+        }
+
+        .node-branch.collapsed .node-box::after,
+        .node-child.collapsed .node-box::after {
+            content: '';
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: currentColor;
+            opacity: .7;
+            margin-left: 5px;
+            flex-shrink: 0;
+            display: inline-block;
+        }
+
+        /* ── MODAL VISOR ESTRICTO ── */
+        .modal-bg {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(5, 5, 8, 0.95);
+            z-index: 500;
+            backdrop-filter: blur(15px);
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        .modal-bg.open {
+            display: flex;
+        }
+        .modal-card {
+            background: #111116;
+            border: 1px solid #22222b;
+            border-radius: 24px;
+            padding: 2rem;
+            max-width: 800px;
+            width: 100%;
+            position: relative;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+        }
+        .modal-card h3 {
+            font-size: 1.1rem;
+            font-weight: 800;
+            color: #fff;
+            margin-bottom: 1.5rem;
+            text-align: center;
+            border-bottom: 1px solid #22222b;
+            padding-bottom: 0.8rem;
+        }
+        .modal-close {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: #1e1e26;
+            border: none;
+            color: #888;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background .2s, color .2s;
+            z-index: 10;
+        }
+        .modal-close:hover {
+            background: #ff3e3e;
+            color: #fff;
+        }
+
+        /* Contenedor Slider */
+        .slider-wrapper {
+            position: relative;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 300px;
+            max-height: 55vh;
+        }
+        .slider-stage {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            border-radius: 14px;
+            background: #09090d;
+            border: 1px solid #1a1a24;
+        }
+        .slider-stage img {
+            max-width: 100%;
+            max-height: 55vh;
+            object-fit: contain;
+            display: none;
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        .slider-stage img.active {
+            display: block;
+        }
+
+        .slider-btn {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            background: rgba(26, 26, 36, 0.85);
+            border: 1px solid #333344;
+            color: #fff;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1rem;
+            transition: all 0.2s;
+            z-index: 5;
+            user-select: none;
+        }
+        .slider-btn:hover {
+            background: #fff;
+            color: #000;
+            border-color: #fff;
+            scale: 1.05;
+        }
+        .slider-btn.prev { left: -1.5rem; }
+        .slider-btn.next { right: -1.5rem; }
+
+        .slider-meta {
+            text-align: center;
+            margin-top: 1.2rem;
+            font-family: 'Space Mono', monospace;
+            font-size: 0.75rem;
+            color: #666680;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.98); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        /* ── LEGEND ── */
+        #legend {
+            position: fixed;
+            bottom: 1rem;
+            left: 1rem;
+            background: rgba(14, 14, 16, 0.8);
+            border: 1px solid #1e1e26;
+            border-radius: 14px;
+            padding: .8rem 1rem;
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+            gap: .35rem;
+            z-index: 99;
+        }
+        .leg-item {
+            display: flex;
+            align-items: center;
+            gap: .5rem;
+            font-size: .65rem;
+            color: #666;
+            font-family: 'Space Mono', monospace;
+        }
+        .leg-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        @media(max-width:768px) {
+            #legend { display: none; }
+            #toolbar span { display: none; } /* En móviles ocultamos el texto largo */
+            #toolbar { 
+                padding: .5rem .8rem; 
+                width: 90%; 
+                justify-content: center;
+            }
+            .tb-btn {
+                padding: .4rem .7rem;
+                font-size: .75rem;
+            }
+            .node { max-width: 180px; }
+            .slider-btn.prev { left: 0.5rem; }
+            .slider-btn.next { right: 0.5rem; }
+            .modal-card { padding: 1.2rem; }
+        }
+
+        @keyframes pop {
+            from { opacity: 0; transform: translate(-50%, -50%) scale(.7); }
+            to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+        }
+        .node {
+            animation: pop .35s cubic-bezier(.34, 1.56, .64, 1) both;
+        }
+    </style>
+</head>
+<body>
+<div id="app">
+
+    <div id="toolbar">
+        <span>DRAG · SCROLL · CLICK</span>
+        <button class="tb-btn" id="btn-expand">Expandir todo</button>
+        <button class="tb-btn" id="btn-collapse">Colapsar todo</button>
+        <button class="tb-btn" id="btn-fit">⊡ Centrar</button>
+    </div>
+
+    <div id="canvas">
+        <div id="world">
+            <svg id="lines-layer"></svg>
+        </div>
+    </div>
+
+    <div id="legend"></div>
+
+    <div class="modal-bg" id="modal">
+        <div class="modal-card">
+            <button class="modal-close" id="modal-close">✕</button>
+            <h3 id="modal-title">Galería</h3>
+            
+            <div class="slider-wrapper" id="slider-wrapper">
+                <button class="slider-btn prev" id="slide-prev">◀</button>
+                <div class="slider-stage" id="slider-stage"></div>
+                <button class="slider-btn next" id="slide-next">▶</button>
+            </div>
+
+            <div class="slider-meta" id="slider-meta">0 de 0</div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ═══════════════════════════════════
+// TREE DATA 
+// ═══════════════════════════════════
+const TREE = {
+    id: 'root', label: 'Guillermo', sub: '15 años · Caracas 🇻🇪',
+    color: '#ffffff', textColor: '#000000',
+    branches: [
+        {
+            id: 'identidad', label: '👤 Identidad', color: '#00c9ff',
+            angle: 260, dist: 380,
+            children: [
+                { label: 'Nombre Completo: Guillermo Andrés López Aranda' },
+                { label: 'Residencia Actual: Caracas, Venezuela 🇻🇪' },
+                { label: 'Perfil: Enfoque analítico, detallista y orientado a resolver problemas complejos' },
+                { label: 'Filosofía Personal (Canserbero)', children: [
+                    { label: '"Cuando sientas que la vida te ignora, llora,' },
+                    { label: 'pero valora mientras sonrías...' },
+                    { label: 'mañana será otro día"' }
+                ]}
+            ]
+        },
+        {
+            id: 'cumpleanos', label: '🎉 Mi Línea de Vida', color: '#ff007f',
+            angle: 290, dist: 390,
+            children: [
+                { label: '📅 Natalicio: 18 de Junio' },
+                { label: '👶 Primera infancia e inicios académicos en la capital' },
+                { label: '🧸 Desarrollo de intereses y primeros contactos con la tecnología' },
+                { label: '🔥 Presente: Consolidación técnica y proyectos personales a los 15 años' },
+                { label: '🎂 Proyección hacia los 16 años y metas de especialización técnica' }
+            ]
+        },
+        {
+            id: 'idiomas', label: '🌐 Idiomas', color: '#c77dff',
+            angle: 320, dist: 370,
+            children: [
+                { label: 'Español — Competencia Nativa' },
+                { label: 'Inglés — Competencia Intermedia en Desarrollo' },
+                { label: 'Portugués — Nivel Inicial Autodidacta' },
+                { label: 'Francés — Nivel Inicial Autodidacta' }
+            ]
+        },
+        {
+            id: 'educacion', label: '🎓 Educación', color: '#ff9f43',
+            angle: 350, dist: 380,
+            children: [
+                { label: 'Institución: Escuela Técnica Francisco Fajardo' },
+                { label: 'Especialidad: Informática, Desarrollo de Software y Algoritmia' },
+                { label: 'Logro Académico: Proyecto Técnico con Reconocimiento Especial 🏅' },
+                { label: 'Acreditaciones y Certificados', gallery: 'certificados', children: [
+                    { label: '📜 Fundamentos de Diseño Gráfico Digital' },
+                    { label: '🍎 Soporte Técnico Especializado y Reparación Apple' },
+                    { label: '🏫 Reconocimiento al Rendimiento Tecnológico Institucional' }
+                ]}
+            ]
+        },
+        {
+            id: 'habilidades', label: '💻 Habilidades', color: '#a8ff3e',
+            angle: 25, dist: 390,
+            children: [
+                { label: 'Stack de Desarrollo', children: [
+                    { label: 'Front-End: HTML5, CSS3 avanzados y Javascript interactivo' },
+                    { label: 'Back-End: Estructuración lógica en Python y automatizaciones' },
+                    { label: 'Bases de Datos: Gestión de persistencia con PHP & MySQL' }
+                ]},
+                { label: 'Áreas de Especialización', children: [
+                    { label: 'Diseño de interfaces web responsivas y adaptables' },
+                    { label: 'Desarrollo de aplicaciones de escritorio multiplataforma' },
+                    { label: 'Sistemas automatizados y scripts de optimización' },
+                    { label: 'Fundamentos prácticos de Ciberseguridad y análisis de entornos' }
+                ]}
+            ]
+        },
+        {
+            id: 'proyectos', label: '🚀 Proyectos', color: '#ff3e9d',
+            angle: 55, dist: 380,
+            children: [
+                { label: 'Historial: Más de 25 desarrollos funcionales construidos 🏆' },
+                { label: 'Portafolio Web: Landing page e indexación de proyectos propios' },
+                { label: 'Software Autónomo: Aplicaciones modulares eficientes' },
+                { label: 'CodeForge: Editor de código fuente personalizado y optimizado' },
+                { label: 'Arquitectura: Sistemas de bases de datos orientados a operaciones CRUD' },
+                { label: 'Experiencia: Colaboraciones independientes y trabajo freelance activo' }
+            ]
+        },
+        {
+            id: 'metas', label: '🎯 Metas', color: '#ffd700',
+            angle: 85, dist: 370,
+            children: [
+                { label: 'Fundar una corporación de desarrollo de software innovadora 🏢' },
+                { label: 'Monetizar soluciones informáticas y sistemas avanzados' },
+                { label: 'Alcanzar la excelencia como Ingeniero de Software Sénior' },
+                { label: 'Especializarme como Analista de Ciberseguridad de Élite' },
+                { label: 'Consolidar un perfil políglota de alta competencia global' }
+            ]
+        },
+        {
+            id: 'musica', label: '🎵 Música', color: '#4ea8de',
+            angle: 130, dist: 380,
+            children: [
+                { label: 'Hip Hop & Rap Lírico', children: [
+                    { label: 'Canserbero ⭐ (Máximo referente e inspiración)' },
+                    { label: 'Clásicos de la Costa Oeste: Ice Cube, Snoop Dogg, 2Pac, Dr. Dre' },
+                    { label: 'Rap Contemporáneo & Underground: Eminem, 50 Cent, Apache' }
+                ]},
+                { label: 'Pop, Rock & Íconos Globales', children: [
+                    { label: 'Michael Jackson (Composición y performance)' },
+                    { label: 'Freddie Mercury, Maná (Rock en inglés y español)' }
+                ]},
+                { label: 'Melancolía Alternativa & Indie', children: [
+                    { label: 'Rebzyxx ⭐ (Artista favorito de escena electrónica/indie)' },
+                    { label: 'Obras destacadas: Washing Machine Heart, Freaks, Riptide' },
+                    { label: 'Piezas ambientales: Heat Waves, Dark Red, Prom Queen' },
+                    { label: 'Composiciones selectas: Boys Don\'t Cry, Memories, Unhappy' }
+                ]}
+            ]
+        },
+        {
+            id: 'hobbies', label: '🎮 Hobbies', color: '#00ffb3',
+            angle: 175, dist: 390,
+            children: [
+                { label: 'Programación competitiva y diseño de lógica computacional' },
+                { label: 'Dibujo artístico técnico desarrollado a mano alzada 🎨' },
+                { label: 'Investigación autónoma en laboratorios de seguridad digital' },
+                { label: 'Identidad Visual: Preferencia estética por contrastes en Blanco & Negro ⬛⬜' },
+                { label: 'Estrategia y Gaming', children: [
+                    { label: 'Shooters de alta intensidad: Blood Strike, Call of Duty' },
+                    { label: 'Títulos de culto y exploración: Dark Souls, God of War, Minecraft' }
+                ]}
+            ]
+        },
+        {
+            id: 'deportes', label: '⚽ Deportes y Estilo de Vida', color: '#f72585',
+            angle: 215, dist: 370,
+            children: [
+                { label: 'Fútbol: Disciplina activa y práctica táctica regular' },
+                { label: 'Béisbol: Seguimiento analítico y afición deportiva' },
+                { label: 'Entrenamiento físico: Calistenia enfocada en fuerza e hipertrofia' },
+                { label: 'Evolución corporal: Progreso estricto en rendimiento e imagen personal' },
+                { label: 'Preferencia gastronómica: Pasticho tradicional 🍝' }
+            ]
+        },
+        {
+            id: 'digital', label: '📱 Redes', color: '#ff8c42',
+            angle: 240, dist: 340,
+            children: [
+                { label: 'Plataforma Educativa de Código en TikTok 🎵', url: 'https://vt.tiktok.com/ZSxXD1F3s/' },
+                { label: 'Canal Técnico de Programación en YouTube ▶', url: 'https://youtu.be/7-rz66x3z0c' }
+            ]
+        }
+    ]
+};
+
+// ═══════════════════════════════════
+// ARRAYS DE IMÁGENES FIJAS LOCALES
+// ═══════════════════════════════════
+const galleryData = {
+    certificados: [
+        "imagenes/certificado_diseno.jpg",
+        "imagenes/contenido_diseno.jpg",
+        "imagenes/certificado_apple.jpg",
+        "imagenes/certificado_fajardo.jpg"
+    ]
+};
+
+const collapsed = new Set();
+const nodeEls = {};
+const nodePos = {};
+
+let panX = 0, panY = 0, zoom = 1;
+let dragging = false, lastMX = 0, lastMY = 0;
+
+const canvas = document.getElementById('canvas');
+const world  = document.getElementById('world');
+const svg    = document.getElementById('lines-layer');
+
+const CX = 1900, CY = 1900; 
+
+function deg2rad(d){ return d * Math.PI / 180; }
+function polar(cx, cy, angle, dist){
+    const r = deg2rad(angle - 90);
+    return { x: cx + dist * Math.cos(r), y: cy + dist * Math.sin(r) };
+}
+
+function placeNodes(){
+    nodePos['root'] = { x: CX, y: CY };
+
+    TREE.branches.forEach(branch => {
+        const bp = polar(CX, CY, branch.angle, branch.dist);
+        nodePos[branch.id] = bp;
+
+        if(branch.children){
+            const n = branch.children.length;
+            branch.children.forEach((child, ci) => {
+                child._id = child._id || (branch.id + '_c' + ci);
+                const space = Math.min(50, 160 / n); 
+                const ca = branch.angle + (ci - (n - 1) / 2) * space;
+                const childPos = polar(bp.x, bp.y, ca, 250); 
+                nodePos[child._id] = childPos;
+
+                if(child.children){
+                    const n2 = child.children.length;
+                    child.children.forEach((leaf, li) => {
+                        leaf._id = leaf._id || (child._id + '_l' + li);
+                        const space2 = Math.min(45, 110 / n2);
+                        const la = ca + (li - (n2 - 1) / 2) * space2;
+                        const leafPos = polar(childPos.x, childPos.y, la, 210); 
+                        nodePos[leaf._id] = leafPos;
+                    });
+                }
+            });
+        }
+    });
+}
+
+function hexToRgba(hex, a){
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+function renderAll(){
+    world.querySelectorAll('.node').forEach(e => e.remove());
+    svg.innerHTML = '';
+
+    renderNode('root', TREE, null, 0);
+
+    TREE.branches.forEach(branch => {
+        renderNode(branch.id, branch, 'root', 1, branch.color);
+        if(!collapsed.has(branch.id) && branch.children){
+            branch.children.forEach((child, ci) => {
+                child._id = child._id || (branch.id + '_c' + ci);
+                renderNode(child._id, child, branch.id, 2, branch.color);
+                if(!collapsed.has(child._id) && child.children){
+                    child.children.forEach((leaf, li) => {
+                        leaf._id = leaf._id || (child._id + '_l' + li);
+                        renderNode(leaf._id, leaf, child._id, 3, branch.color);
+                    });
+                }
+            });
+        }
+    });
+
+    updateTransform();
+}
+
+function renderNode(id, data, parentId, level, color){
+    const pos = nodePos[id];
+    if(!pos) return;
+
+    if(parentId && nodePos[parentId]){
+        drawLine(nodePos[parentId], pos, color || '#ffffff', level);
+    }
+
+    const el = document.createElement('div');
+    el.className = 'node';
+    if(level === 0) el.classList.add('node-center');
+    else if(level === 1) el.classList.add('node-branch');
+    else if(level === 2) el.classList.add('node-child');
+    else el.classList.add('node-leaf');
+
+    const hasKids = data.children && data.children.length > 0;
+    const isCol = collapsed.has(id);
+    if(hasKids && level > 0) el.classList.toggle('collapsed', isCol);
+
+    el.style.left = pos.x + 'px';
+    el.style.top  = pos.y + 'px';
+    el.style.animationDelay = (level * .04) + 's';
+
+    let bg, border, text;
+    if(level === 0){
+        bg = '#ffffff'; border = '#ffffff'; text = '#000000';
+    } else if(level === 1){
+        bg = hexToRgba(color, .12);
+        border = hexToRgba(color, .8);
+        text = color;
+    } else if(level === 2){
+        bg = '#13131a';
+        border = hexToRgba(color, .35);
+        text = '#e2e8f0';
+    } else {
+        bg = '#0e0e14';
+        border = hexToRgba(color, .18);
+        text = '#a0aec0';
+    }
+
+    const box = document.createElement('div');
+    box.className = 'node-box';
+    box.style.background = bg;
+    box.style.borderColor = border;
+    box.style.color = text;
+
+    if(level === 0){
+        box.innerHTML = `<span>${data.label}</span><span class="sub">${data.sub}</span>`;
+    } else {
+        box.textContent = data.label;
+    }
+
+    el.appendChild(box);
+
+    if(data.gallery){
+        const btn = document.createElement('button');
+        btn.textContent = '🖼️ Ver Galería';
+        btn.style.cssText = `display:block;margin-top:.4rem;background:transparent;border:1px solid ${hexToRgba(color, .5)};color:${color};border-radius:7px;padding:.25rem .6rem;font-size:.65rem;cursor:pointer;font-family:'Space Mono',monospace;width:100%;`;
+        btn.addEventListener('click', e => { e.stopPropagation(); openCarousel(data.gallery); });
+        el.appendChild(btn);
+    }
+
+    if(data.url){
+        box.style.cursor = 'alias';
+        box.style.borderStyle = 'dashed';
+        el.addEventListener('click', e => { e.stopPropagation(); window.open(data.url, '_blank'); });
+    } else if(hasKids && level > 0){
+        el.addEventListener('click', e => {
+            e.stopPropagation();
+            if(collapsed.has(id)) collapsed.delete(id);
+            else collapsed.add(id);
+            renderAll();
+        });
+    }
+
+    world.appendChild(el);
+    nodeEls[id] = el;
+}
+
+function drawLine(from, to, color, level){
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const mx = from.x + dx * .5, my = from.y + dy * .5;
+    const perp = { x: -dy * .08, y: dx * .08 };
+    const d = `M${from.x},${from.y} Q${mx + perp.x},${my + perp.y} ${to.x},${to.y}`;
+    line.setAttribute('d', d);
+    line.setAttribute('stroke', color || '#fff');
+    line.setAttribute('stroke-width', level === 1 ? 2.4 : level === 2 ? 1.5 : 1.0);
+    line.setAttribute('fill', 'none');
+    line.setAttribute('opacity', level === 1 ? .55 : level === 2 ? .35 : .2);
+    line.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(line);
+}
+
+function updateTransform(){
+    world.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+}
+
+function fitAll(){
+    const vw = canvas.clientWidth, vh = canvas.clientHeight;
+    const z = Math.min(vw, vh) / 3800 * 1.2;
+    zoom = Math.max(.08, Math.min(z, 0.85));
+    panX = vw / 2 - CX * zoom;
+    panY = vh / 2 - CY * zoom;
+    updateTransform();
+}
+
+canvas.addEventListener('mousedown', e => {
+    if(e.target.closest('.node') || e.target.tagName === 'BUTTON') return;
+    dragging = true;
+    lastMX = e.clientX; lastMY = e.clientY;
+    canvas.classList.add('grabbing');
+});
+window.addEventListener('mousemove', e => {
+    if(!dragging) return;
+    panX += e.clientX - lastMX; panY += e.clientY - lastMY;
+    lastMX = e.clientX; lastMY = e.clientY;
+    updateTransform();
+});
+window.addEventListener('mouseup', () => { dragging = false; canvas.classList.remove('grabbing'); });
+
+canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.08 : .92;
+    const nz = Math.max(.04, Math.min(zoom * factor, 3));
+    panX = mx - (mx - panX) * (nz / zoom);
+    panY = my - (my - panY) * (nz / zoom);
+    zoom = nz;
+    updateTransform();
+}, { passive: false });
+
+let touches = [];
+canvas.addEventListener('touchstart', e => {
+    touches = [...e.touches];
+    if(e.touches.length === 1){ lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY; }
+}, { passive: true });
+canvas.addEventListener('touchmove', e => {
+    if(e.touches.length === 1 && touches.length === 1){
+        const dx = e.touches[0].clientX - lastMX; const dy = e.touches[0].clientY - lastMY;
+        panX += dx; panY += dy;
+        lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
+        updateTransform();
+    } else if(e.touches.length === 2 && touches.length === 2){
+        e.preventDefault();
+        const d0 = Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+        const d1 = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        const factor = d1 / d0;
+        const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2; const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const rect = canvas.getBoundingClientRect(); const mx = cx - rect.left, my = cy - rect.top;
+        const nz = Math.max(.04, Math.min(zoom * factor, 3));
+        panX = mx - (mx - panX) * (nz / zoom); panY = my - (my - panY) * (nz / zoom);
+        zoom = nz; touches = [...e.touches];
+        updateTransform();
+    }
+}, { passive: false });
+
+document.getElementById('btn-fit').addEventListener('click', fitAll);
+document.getElementById('btn-expand').addEventListener('click', () => { collapsed.clear(); renderAll(); });
+document.getElementById('btn-collapse').addEventListener('click', () => {
+    TREE.branches.forEach(b => {
+        collapsed.add(b.id);
+        if(b.children) b.children.forEach((c, ci) => { c._id = c._id || (b.id + '_c' + ci); collapsed.add(c._id); });
+    });
+    renderAll();
+});
+
+// ═══════════════════════════════════
+// NAVEGACIÓN EXCLUSIVA DE IMÁGENES
+// ═══════════════════════════════════
+const galTitles = {
+    certificados: '🏅 Certificaciones de Informática y Cursos'
+};
+
+let currentPhotos = [];
+let currentPhotoIdx = 0;
+
+function openCarousel(key){
+    currentPhotos = galleryData[key] || [];
+    if (currentPhotos.length === 0) return;
+
+    const title = galTitles[key] || 'Galería';
+    document.getElementById('modal-title').textContent = title;
+    
+    const stage = document.getElementById('slider-stage');
+    const prevBtn = document.getElementById('slide-prev');
+    const nextBtn = document.getElementById('slide-next');
+    
+    stage.innerHTML = '';
+    currentPhotoIdx = 0;
+
+    if (currentPhotos.length <= 1) {
+        prevBtn.style.display = 'none';
+        nextBtn.style.display = 'none';
+    } else {
+        prevBtn.style.display = 'flex';
+        nextBtn.style.display = 'flex';
+    }
+    
+    currentPhotos.forEach((src, idx) => {
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = `Imagen ${idx + 1}`;
+        if(idx === 0) img.className = 'active';
+        stage.appendChild(img);
+    });
+    
+    updateSliderMeta();
+    document.getElementById('modal').classList.add('open');
+}
+
+function changeSlide(direction){
+    if(currentPhotos.length <= 1) return;
+    
+    const images = document.getElementById('slider-stage').getElementsByTagName('img');
+    images[currentPhotoIdx].classList.remove('active');
+    
+    currentPhotoIdx += direction;
+    
+    if(currentPhotoIdx >= currentPhotos.length) currentPhotoIdx = 0;
+    if(currentPhotoIdx < 0) currentPhotoIdx = currentPhotos.length - 1;
+    
+    images[currentPhotoIdx].classList.add('active');
+    updateSliderMeta();
+}
+
+function updateSliderMeta(){
+    document.getElementById('slider-meta').textContent = `${currentPhotoIdx + 1} de ${currentPhotos.length}`;
+}
+
+document.getElementById('slide-prev').addEventListener('click', (e) => { e.stopPropagation(); changeSlide(-1); });
+document.getElementById('slide-next').addEventListener('click', (e) => { e.stopPropagation(); changeSlide(1); });
+
+window.addEventListener('keydown', (e) => {
+    if(!document.getElementById('modal').classList.contains('open')) return;
+    if(e.key === 'ArrowLeft') changeSlide(-1);
+    if(e.key === 'ArrowRight') changeSlide(1);
+    if(e.key === 'Escape') document.getElementById('modal').classList.remove('open');
+});
+
+document.getElementById('modal-close').addEventListener('click', () => document.getElementById('modal').classList.remove('open'));
+document.getElementById('modal').addEventListener('click', e => { 
+    if(e.target === document.getElementById('modal')) document.getElementById('modal').classList.remove('open'); 
+});
+
+// Inicialización básica
+placeNodes();
+renderAll();
+
+TREE.branches.forEach(b => collapsed.add(b.id));
+renderAll();
+fitAll();
+
+window.addEventListener('resize', () => { placeNodes(); renderAll(); fitAll(); });
+</script>
+</body>
+</html>
